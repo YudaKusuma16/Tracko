@@ -23,6 +23,12 @@ import { generateId } from '@/utils/finance';
 
 const HIDE_BILLS_KEY = 'prefs.hideBillAmounts';
 
+export interface SelectedCardDesign {
+  colorTheme: string;
+  bankName: string;
+  productName: string;
+}
+
 interface FinanceState {
   isReady: boolean;
   accounts: AccountRow[];
@@ -31,15 +37,22 @@ interface FinanceState {
   bills: BillRow[];
   billPayments: BillPaymentRow[];
   hideBillAmounts: boolean;
+  pendingCardDesign: SelectedCardDesign | null;
 
   bootstrap: () => Promise<void>;
   refreshAll: () => Promise<void>;
   toggleHideBillAmounts: () => void;
+  setPendingCardDesign: (design: SelectedCardDesign | null) => void;
 
   addAccount: (input: Omit<NewAccountRow, 'id' | 'createdAt' | 'sortOrder' | 'isArchived'>) => Promise<void>;
   updateAccount: (
     id: string,
-    patch: Partial<Pick<AccountRow, 'bankName' | 'productName' | 'colorTheme' | 'initialBalance' | 'isArchived'>>
+    patch: Partial<
+      Pick<
+        AccountRow,
+        'bankName' | 'productName' | 'colorTheme' | 'cardImageUri' | 'initialBalance' | 'isArchived'
+      >
+    >
   ) => Promise<void>;
   deleteAccount: (id: string) => Promise<void>;
   reorderAccounts: (orderedIds: string[]) => Promise<void>;
@@ -69,6 +82,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   bills: [],
   billPayments: [],
   hideBillAmounts: false,
+  pendingCardDesign: null,
 
   bootstrap: async () => {
     if (get().isReady) return;
@@ -105,6 +119,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     const next = !get().hideBillAmounts;
     Storage.setItemSync(HIDE_BILLS_KEY, String(next));
     set({ hideBillAmounts: next });
+  },
+
+  setPendingCardDesign: (design) => {
+    set({ pendingCardDesign: design });
   },
 
   addAccount: async (input) => {

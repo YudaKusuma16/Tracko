@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronDown, Trash2 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
@@ -15,17 +16,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppDialog } from '@/components/AppDialog';
 import { FlexibleModalSheet } from '@/components/FlexibleModalSheet';
 import { ModalHeader } from '@/components/ModalHeader';
+import { CARD_COLORS, getCardStyle } from '@/constants/cardDesigns';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { Colors, Radius, Spacing, TabularNums } from '@/theme/tokens';
 import { getCurrencySymbol } from '@/utils/finance';
-
-const CARD_THEMES = [
-  { key: 'graphite', name: 'Graphite', bg: '#27272A', swatch: '#3F3F46' },
-  { key: 'mandiriGold', name: 'Gold', bg: '#261F18', swatch: '#92400E' },
-  { key: 'shopeePay', name: 'Slate', bg: '#27282D', swatch: '#64748B' },
-  { key: 'bcaNavy', name: 'Navy', bg: '#1A263E', swatch: '#2563EB' },
-  { key: 'espresso', name: 'Espresso', bg: '#2E231B', swatch: '#78350F' },
-] as const;
 
 export default function EditCardModal() {
   const router = useRouter();
@@ -43,7 +37,7 @@ export default function EditCardModal() {
 
   const initialThemeIdx = account
     ? Math.max(
-        CARD_THEMES.findIndex((t) => t.key === account.colorTheme),
+        CARD_COLORS.findIndex((t) => t.key === account.colorTheme),
         0
       )
     : 0;
@@ -60,7 +54,9 @@ export default function EditCardModal() {
     return null;
   }
 
-  const activeTheme = CARD_THEMES[themeIdx] ?? CARD_THEMES[0];
+  const activeTheme = account.cardImageUri
+    ? getCardStyle(account.colorTheme)
+    : (CARD_COLORS[themeIdx] ?? CARD_COLORS[0]);
   const symbol = getCurrencySymbol(account.currency);
 
   const handleConfirm = async () => {
@@ -104,6 +100,21 @@ export default function EditCardModal() {
       >
         {/* Live Card Preview */}
         <View style={[styles.previewCard, { backgroundColor: activeTheme.bg }]}>
+          {account.cardImageUri ? (
+            <>
+              <Image
+                source={{ uri: account.cardImageUri }}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+              />
+              <View style={styles.photoScrim} />
+            </>
+          ) : activeTheme.accent ? (
+            <View
+              style={[styles.accentStripe, { backgroundColor: activeTheme.accent }]}
+            />
+          ) : null}
+
           <View>
             <Text style={styles.previewBank}>{bank || account.bankName}</Text>
             <Text style={styles.previewProduct}>{productName || account.productName}</Text>
@@ -121,7 +132,7 @@ export default function EditCardModal() {
 
         {/* Theme Switcher */}
         <Pressable
-          onPress={() => setThemeIdx((prev) => (prev + 1) % CARD_THEMES.length)}
+          onPress={() => setThemeIdx((prev) => (prev + 1) % CARD_COLORS.length)}
           style={styles.themePill}
         >
           <View style={[styles.themeDot, { backgroundColor: activeTheme.swatch }]} />
@@ -217,6 +228,18 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.12)',
     padding: Spacing.xl,
     justifyContent: 'space-between',
+    overflow: 'hidden',
+  },
+  photoScrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  accentStripe: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 5,
   },
   previewBank: {
     color: Colors.text.primary,

@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ChevronLeft,
@@ -23,6 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppDialog } from '@/components/AppDialog';
 import { FlexibleModalSheet } from '@/components/FlexibleModalSheet';
+import { getCardStyle } from '@/constants/cardDesigns';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { Colors, Radius, Spacing, TabularNums } from '@/theme/tokens';
 import {
@@ -30,21 +32,6 @@ import {
   formatCurrency,
   getCurrencySymbol,
 } from '@/utils/finance';
-
-function getCardBackground(colorTheme: string): string {
-  switch (colorTheme) {
-    case 'mandiriGold':
-      return '#261F18';
-    case 'shopeePay':
-      return '#27282D';
-    case 'bcaNavy':
-      return '#1A263E';
-    case 'espresso':
-      return '#2E231B';
-    default:
-      return '#27272A';
-  }
-}
 
 export default function CardDetailModal() {
   const router = useRouter();
@@ -133,6 +120,7 @@ export default function CardDetailModal() {
   }
 
   const symbol = getCurrencySymbol(account.currency);
+  const cardStyle = getCardStyle(account.colorTheme);
 
   return (
     <FlexibleModalSheet
@@ -213,9 +201,24 @@ export default function CardDetailModal() {
           <View
             style={[
               styles.cardPreview,
-              { backgroundColor: getCardBackground(account.colorTheme) },
+              { backgroundColor: cardStyle.bg },
             ]}
           >
+            {account.cardImageUri ? (
+              <>
+                <Image
+                  source={{ uri: account.cardImageUri }}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                />
+                <View style={styles.photoScrim} />
+              </>
+            ) : cardStyle.accent ? (
+              <View
+                style={[styles.accentStripe, { backgroundColor: cardStyle.accent }]}
+              />
+            ) : null}
+
             <View>
               <Text style={styles.cardBank}>{account.bankName}</Text>
               <Text style={styles.cardProduct}>{account.productName}</Text>
@@ -506,6 +509,18 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.12)',
     padding: Spacing.xl,
     justifyContent: 'space-between',
+    overflow: 'hidden',
+  },
+  photoScrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  accentStripe: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 5,
   },
   cardBank: {
     color: Colors.text.primary,

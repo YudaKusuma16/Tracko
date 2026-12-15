@@ -11,6 +11,7 @@ export const accounts = sqliteTable('accounts', {
   dueDay: integer('due_day'),
   statementDay: integer('statement_day'),
   colorTheme: text('color_theme').notNull().default('graphite'),
+  cardImageUri: text('card_image_uri'),
   sortOrder: integer('sort_order').notNull().default(0),
   isArchived: integer('is_archived').notNull().default(0),
   createdAt: integer('created_at').notNull(),

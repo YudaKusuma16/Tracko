@@ -16,24 +16,10 @@ import {
   SLOT_STEP,
 } from '@/components/InteractiveWalletCard';
 import { WavyBackground } from '@/components/WavyBackground';
+import { getCardStyle } from '@/constants/cardDesigns';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { Colors, Spacing } from '@/theme/tokens';
 import { getCurrencySymbol } from '@/utils/finance';
-
-function getCardBackground(colorTheme: string): string {
-  switch (colorTheme) {
-    case 'mandiriGold':
-      return '#261F18';
-    case 'shopeePay':
-      return '#27282D';
-    case 'bcaNavy':
-      return '#1A263E';
-    case 'espresso':
-      return '#2E231B';
-    default:
-      return '#27272A';
-  }
-}
 
 export default function WalletScreen() {
   const router = useRouter();
@@ -81,25 +67,30 @@ export default function WalletScreen() {
 
         {/* Stacked Interactive Drag-and-Drop Card Deck */}
         <View style={[styles.deckContainer, { height: deckHeight }]}>
-          {accounts.map((card, index) => (
-            <InteractiveWalletCard
-              key={card.id}
-              id={card.id}
-              bankName={card.bankName}
-              productName={card.productName}
-              currency={card.currency}
-              symbol={getCurrencySymbol(card.currency)}
-              backgroundColor={getCardBackground(card.colorTheme)}
-              totalCards={accounts.length}
-              initialSlot={index}
-              positions={positions}
-              activeCardId={activeCardId}
-              onPress={() =>
-                router.push({ pathname: '/modals/card-detail', params: { id: card.id } })
-              }
-              onReorder={handleReorder}
-            />
-          ))}
+          {accounts.map((card, index) => {
+            const cardStyle = getCardStyle(card.colorTheme);
+            return (
+              <InteractiveWalletCard
+                key={card.id}
+                id={card.id}
+                bankName={card.bankName}
+                productName={card.productName}
+                currency={card.currency}
+                symbol={getCurrencySymbol(card.currency)}
+                backgroundColor={cardStyle.bg}
+                accentColor={cardStyle.accent}
+                cardImageUri={card.cardImageUri}
+                totalCards={accounts.length}
+                initialSlot={index}
+                positions={positions}
+                activeCardId={activeCardId}
+                onPress={() =>
+                  router.push({ pathname: '/modals/card-detail', params: { id: card.id } })
+                }
+                onReorder={handleReorder}
+              />
+            );
+          })}
         </View>
       </ScrollView>
 

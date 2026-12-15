@@ -22,6 +22,7 @@ export function initializeDatabase(): void {
       due_day INTEGER,
       statement_day INTEGER,
       color_theme TEXT NOT NULL DEFAULT 'graphite',
+      card_image_uri TEXT,
       sort_order INTEGER NOT NULL DEFAULT 0,
       is_archived INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
@@ -94,4 +95,9 @@ export function initializeDatabase(): void {
       paid_at INTEGER
     );
   `);
+
+  const columns = expoDb.getAllSync<{ name: string }>('PRAGMA table_info(accounts);');
+  if (!columns.some((c) => c.name === 'card_image_uri')) {
+    expoDb.execSync('ALTER TABLE accounts ADD COLUMN card_image_uri TEXT;');
+  }
 }

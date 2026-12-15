@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -33,6 +34,8 @@ interface InteractiveWalletCardProps {
   currency: string;
   symbol: string;
   backgroundColor: string;
+  accentColor?: string;
+  cardImageUri?: string | null;
   totalCards: number;
   initialSlot: number;
   positions: SharedValue<Record<string, number>>;
@@ -48,6 +51,8 @@ export function InteractiveWalletCard({
   currency,
   symbol,
   backgroundColor,
+  accentColor,
+  cardImageUri,
   totalCards,
   initialSlot,
   positions,
@@ -167,6 +172,19 @@ export function InteractiveWalletCard({
           animatedStyle,
         ]}
       >
+        {cardImageUri ? (
+          <>
+            <Image
+              source={{ uri: cardImageUri }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+            />
+            <View style={styles.photoScrim} />
+          </>
+        ) : accentColor ? (
+          <View style={[styles.accentStripe, { backgroundColor: accentColor }]} />
+        ) : null}
+
         <View style={styles.cardHeader}>
           <View>
             <Text style={styles.cardBank}>{bankName}</Text>
@@ -196,8 +214,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: Spacing.xl,
     justifyContent: 'space-between',
+    overflow: 'hidden',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: -6 },
+  },
+  photoScrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  accentStripe: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 5,
   },
   cardHeader: {
     flexDirection: 'row',
