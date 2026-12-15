@@ -37,6 +37,8 @@ yarn-error.*
 *.tsbuildinfo
 
 example
+/docs/
+/Page Design/
 
 # generated native folders
 /ios

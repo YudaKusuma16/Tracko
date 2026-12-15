@@ -1,98 +1,139 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect } from 'react';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { FloatingDock } from '@/components/FloatingDock';
+import {
+  CARD_HEIGHT,
+  InteractiveWalletCard,
+  SLOT_STEP,
+} from '@/components/InteractiveWalletCard';
+import { WavyBackground } from '@/components/WavyBackground';
+import { useFinanceStore } from '@/store/useFinanceStore';
+import { Colors, Spacing } from '@/theme/tokens';
+import { getCurrencySymbol } from '@/utils/finance';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
+function getCardBackground(colorTheme: string): string {
+  switch (colorTheme) {
+    case 'mandiriGold':
+      return '#261F18';
+    case 'shopeePay':
+      return '#27282D';
+    case 'bcaNavy':
+      return '#1A263E';
+    case 'espresso':
+      return '#2E231B';
+    default:
+      return '#27272A';
   }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
 }
 
-export default function HomeScreen() {
+export default function WalletScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const accounts = useFinanceStore((s) => s.accounts);
+  const reorderAccounts = useFinanceStore((s) => s.reorderAccounts);
+
+  const positions = useSharedValue<Record<string, number>>({});
+  const activeCardId = useSharedValue<string | null>(null);
+
+  useEffect(() => {
+    const next: Record<string, number> = {};
+    accounts.forEach((acc, idx) => {
+      next[acc.id] = idx;
+    });
+    positions.set(next);
+  }, [accounts, positions]);
+
+  const handleReorder = useCallback(
+    (orderedIds: string[]) => {
+      reorderAccounts(orderedIds);
+    },
+    [reorderAccounts]
+  );
+
+  const deckHeight =
+    accounts.length > 0 ? CARD_HEIGHT + (accounts.length - 1) * SLOT_STEP : 0;
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <View style={styles.root}>
+      <WavyBackground />
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + Spacing.md, paddingBottom: insets.bottom + 120 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Top Header */}
+        <View style={styles.header}>
+          <Text style={styles.pageTitle}>Wallets</Text>
+        </View>
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+        {/* Stacked Interactive Drag-and-Drop Card Deck */}
+        <View style={[styles.deckContainer, { height: deckHeight }]}>
+          {accounts.map((card, index) => (
+            <InteractiveWalletCard
+              key={card.id}
+              id={card.id}
+              bankName={card.bankName}
+              productName={card.productName}
+              currency={card.currency}
+              symbol={getCurrencySymbol(card.currency)}
+              backgroundColor={getCardBackground(card.colorTheme)}
+              totalCards={accounts.length}
+              initialSlot={index}
+              positions={positions}
+              activeCardId={activeCardId}
+              onPress={() =>
+                router.push({ pathname: '/modals/card-detail', params: { id: card.id } })
+              }
+              onReorder={handleReorder}
+            />
+          ))}
+        </View>
+      </ScrollView>
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+      <FloatingDock activeTab="wallet" />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    justifyContent: 'center',
+    backgroundColor: Colors.bg.canvas,
+  },
+  scrollView: {
+    overflow: 'visible',
+  },
+  content: {
+    paddingHorizontal: Spacing.lg,
+  },
+  header: {
     flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
     alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    justifyContent: 'space-between',
+    marginBottom: Spacing.xl,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+  pageTitle: {
+    color: Colors.text.primary,
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: -0.5,
   },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  deckContainer: {
+    marginTop: Spacing.xs,
+    position: 'relative',
+    overflow: 'visible',
   },
 });
