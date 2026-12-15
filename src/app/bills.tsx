@@ -1,4 +1,5 @@
-import { format } from 'date-fns';
+import { format, isSameMonth, startOfMonth } from 'date-fns';
+import { useRouter } from 'expo-router';
 import {
   ArrowUpDown,
   Calendar,
@@ -7,7 +8,7 @@ import {
   EyeOff,
   Layers,
 } from 'lucide-react-native';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -17,6 +18,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppDialog } from '@/components/AppDialog';
 import { FloatingDock } from '@/components/FloatingDock';
 import { WavyBackground } from '@/components/WavyBackground';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -25,9 +27,11 @@ import {
   formatCurrency,
   getDaysLeftLabel,
   getNextBillDueDate,
+  getUpcomingMonths,
 } from '@/utils/finance';
 
 export default function BillsScreen() {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const bills = useFinanceStore((s) => s.bills);
   const billPayments = useFinanceStore((s) => s.billPayments);
@@ -37,14 +41,19 @@ export default function BillsScreen() {
   const toggleHideAmounts = useFinanceStore((s) => s.toggleHideBillAmounts);
   const toggleBillPaid = useFinanceStore((s) => s.toggleBillPaid);
 
+  const [selectedMonth, setSelectedMonth] = useState<Date>(() => startOfMonth(new Date()));
+  const [sortBy, setSortBy] = useState<'dueDate' | 'amount'>('dueDate');
+  const [showMonthPicker, setShowMonthPicker] = useState(false);
+
+  const upcomingMonths = useMemo(() => getUpcomingMonths(6), []);
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  const currentPeriodKey = format(new Date(), 'yyyy-MM');
+  const currentPeriodKey = format(selectedMonth, 'yyyy-MM');
 
   const { totalAmount, paidAmount, leftToPay, billItems } = useMemo(() => {
-    const items = bills.map((bill) => {
-      const dueDate = getNextBillDueDate(bill);
+    const mapped = bills.map((bill) => {
+      const dueDate = getNextBillDueDate(bill, selectedMonth);
       const periodKey = format(dueDate, 'yyyy-MM');
       const payment = billPayments.find(
         (p) => p.billId === bill.id && p.periodKey === periodKey
@@ -71,6 +80,12 @@ export default function BillsScreen() {
       };
     });
 
+    const items = [...mapped].sort((a, b) =>
+      sortBy === 'amount'
+        ? b.bill.amount - a.bill.amount
+        : a.dueDate.getTime() - b.dueDate.getTime()
+    );
+
     const total = items.reduce(
       (sum, item) => (item.periodKey === currentPeriodKey ? sum + item.bill.amount : sum),
       0
@@ -87,7 +102,7 @@ export default function BillsScreen() {
       leftToPay: Math.max(total - paid, 0),
       billItems: items,
     };
-  }, [bills, billPayments, accountMap, categoryMap, currentPeriodKey]);
+  }, [bills, billPayments, accountMap, categoryMap, currentPeriodKey, selectedMonth, sortBy]);
 
   return (
     <View style={styles.root}>
@@ -105,17 +120,30 @@ export default function BillsScreen() {
           <Text style={styles.pageTitle}>Bills</Text>
 
           <View style={styles.headerPill}>
-            <Pressable style={styles.periodBtn}>
-              <Text style={styles.periodTitle}>Dec 2026</Text>
+            <Pressable
+              onPress={() => setShowMonthPicker(true)}
+              style={styles.periodBtn}
+            >
+              <Text style={styles.periodTitle}>{format(selectedMonth, 'MMM yyyy')}</Text>
               <View style={styles.periodSubRow}>
-                <Text style={styles.periodSub}>Monthly</Text>
+                <Text style={styles.periodSub}>
+                  {sortBy === 'amount' ? 'By amount' : 'Monthly'}
+                </Text>
                 <ChevronDown size={11} color={Colors.text.secondary} />
               </View>
             </Pressable>
 
             <View style={styles.pillDivider} />
 
-            <Pressable style={styles.pillIconBtn}>
+            <Pressable
+              onPress={() =>
+                setSortBy((prev) => (prev === 'dueDate' ? 'amount' : 'dueDate'))
+              }
+              style={[
+                styles.pillIconBtn,
+                sortBy === 'amount' && styles.pillIconActive,
+              ]}
+            >
               <ArrowUpDown size={17} color={Colors.text.primary} strokeWidth={2} />
             </Pressable>
 
@@ -177,6 +205,12 @@ export default function BillsScreen() {
               {idx > 0 && <View style={styles.rowDivider} />}
               <Pressable
                 onPress={() => toggleBillPaid(item.bill.id, item.periodKey)}
+                onLongPress={() =>
+                  router.push({
+                    pathname: '/modals/add-bill',
+                    params: { id: item.bill.id },
+                  })
+                }
                 style={styles.billRow}
               >
                 <View style={[styles.dateBadge, { backgroundColor: item.badgeBg }]}>
@@ -216,6 +250,22 @@ export default function BillsScreen() {
           ))}
         </View>
       </ScrollView>
+
+      <AppDialog
+        visible={showMonthPicker}
+        title="Select Month"
+        onClose={() => setShowMonthPicker(false)}
+        actions={upcomingMonths.map((monthDate) => ({
+          label: format(monthDate, 'MMMM yyyy'),
+          variant: isSameMonth(monthDate, selectedMonth)
+            ? ('default' as const)
+            : ('cancel' as const),
+          onPress: () => {
+            setSelectedMonth(monthDate);
+            setShowMonthPicker(false);
+          },
+        }))}
+      />
 
       <FloatingDock activeTab="bills" />
     </View>

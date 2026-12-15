@@ -12,7 +12,6 @@ import {
 } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
-  Alert,
   Modal,
   Pressable,
   StyleSheet,
@@ -118,7 +117,7 @@ export function FloatingDock({ activeTab }: FloatingDockProps) {
                 <Pressable
                   onPress={() => {
                     closeMenu();
-                    Alert.alert('Settings', 'Settings screen will be added next.');
+                    router.push('/modals/settings');
                   }}
                   style={styles.speedDialRow}
                 >

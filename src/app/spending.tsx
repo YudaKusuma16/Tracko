@@ -1,3 +1,5 @@
+import { endOfMonth, format, isSameMonth, startOfMonth } from 'date-fns';
+import { useRouter } from 'expo-router';
 import {
   ArrowDown,
   ArrowUp,
@@ -8,9 +10,8 @@ import {
   Utensils,
   Wallet,
 } from 'lucide-react-native';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,67 +20,71 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppDialog } from '@/components/AppDialog';
 import { FloatingDock } from '@/components/FloatingDock';
 import { WavyBackground } from '@/components/WavyBackground';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { Colors, Radius, Spacing, TabularNums } from '@/theme/tokens';
 import {
+  buildHeatmapMonths,
+  calculateCategoryBreakdown,
   calculateSpendingSummary,
   formatCurrency,
   getDayGroupLabel,
+  getRecentMonths,
 } from '@/utils/finance';
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-// 0 = empty, 1 = low, 2 = medium, 3 = high, 4 = today (dot)
-const HEATMAP_MONTHS = [
-  {
-    label: 'OCT',
-    cols: [
-      [0, 0, 0, 1, 1, 1, 1],
-      [1, 1, 1, 1, 1, 1, 1],
-      [1, 1, 1, 1, 1, 1, 1],
-      [1, 1, 1, 1, 1, 1, 1],
-      [1, 1, 1, 1, 1, 1, 0],
-    ],
-  },
-  {
-    label: 'NOV',
-    cols: [
-      [0, 0, 0, 0, 0, 0, 1],
-      [1, 1, 1, 1, 1, 1, 1],
-      [1, 1, 1, 1, 1, 1, 1],
-      [1, 1, 1, 1, 1, 1, 1],
-      [1, 1, 1, 1, 1, 1, 1],
-      [1, 1, 1, 1, 1, 1, 0],
-    ],
-  },
-  {
-    label: 'DEC',
-    cols: [
-      [1, 1, 1, 1, 1, 1, 1],
-      [1, 1, 3, 2, 4, 1, 1],
-      [0, 0, 0, 0, 0, 0, 0],
-      [0, 0, 0, 0, 0, 0, 0],
-      [0, 0, 0, 0, 0, 0, 0],
-    ],
-  },
-];
+type SpendingFilter = 'All' | 'Expense' | 'Income';
 
 export default function SpendingScreen() {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const transactions = useFinanceStore((s) => s.transactions);
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
 
+  const [selectedMonth, setSelectedMonth] = useState<Date>(() => startOfMonth(new Date()));
+  const [filterMode, setFilterMode] = useState<SpendingFilter>('All');
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  const [pickerMode, setPickerMode] = useState<'none' | 'month' | 'filter'>('none');
+
+  const recentMonths = useMemo(() => getRecentMonths(6), []);
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  const summary = useMemo(() => calculateSpendingSummary(transactions), [transactions]);
+  const monthTransactions = useMemo(() => {
+    const startMs = startOfMonth(selectedMonth).getTime();
+    const endMs = endOfMonth(selectedMonth).getTime();
+    return transactions.filter((tx) => {
+      if (tx.transactionDate < startMs || tx.transactionDate > endMs) return false;
+      if (filterMode === 'Expense' && tx.type !== 'expense') return false;
+      if (filterMode === 'Income' && tx.type !== 'income') return false;
+      return true;
+    });
+  }, [transactions, selectedMonth, filterMode]);
+
+  const heatmapMonths = useMemo(
+    () => buildHeatmapMonths(transactions, selectedMonth, 3),
+    [transactions, selectedMonth]
+  );
+
+  const summary = useMemo(() => {
+    const refDate = isSameMonth(selectedMonth, new Date())
+      ? new Date()
+      : endOfMonth(selectedMonth);
+    return calculateSpendingSummary(monthTransactions, refDate);
+  }, [monthTransactions, selectedMonth]);
+
+  const categoryBreakdown = useMemo(
+    () => calculateCategoryBreakdown(monthTransactions, categories),
+    [monthTransactions, categories]
+  );
 
   const groupedTransactions = useMemo(() => {
-    const groups = new Map<string, typeof transactions>();
-    for (const tx of transactions) {
+    const groups = new Map<string, typeof monthTransactions>();
+    for (const tx of monthTransactions) {
       const label = getDayGroupLabel(tx.transactionDate);
       const list = groups.get(label) ?? [];
       list.push(tx);
@@ -90,9 +95,11 @@ export default function SpendingScreen() {
       countLabel: `-${items.length}`,
       items,
     }));
-  }, [transactions]);
+  }, [monthTransactions]);
 
-  const elapsedDays = Math.max(new Date().getDate(), 1);
+  const elapsedDays = isSameMonth(selectedMonth, new Date())
+    ? Math.max(new Date().getDate(), 1)
+    : endOfMonth(selectedMonth).getDate();
 
   return (
     <View style={styles.root}>
@@ -111,32 +118,44 @@ export default function SpendingScreen() {
 
           <View style={styles.headerPill}>
             <Pressable
-              onPress={() => Alert.alert('Period', 'Month selector coming soon.')}
+              onPress={() => setPickerMode('month')}
               style={styles.periodBtn}
             >
-              <Text style={styles.periodTitle}>Dec 2026</Text>
+              <Text style={styles.periodTitle}>{format(selectedMonth, 'MMM yyyy')}</Text>
               <View style={styles.periodSubRow}>
-                <Text style={styles.periodSub}>All</Text>
+                <Text style={styles.periodSub}>{filterMode}</Text>
                 <ChevronDown size={12} color={Colors.text.secondary} />
               </View>
             </Pressable>
 
             <View style={styles.pillDivider} />
 
-            <Pressable style={styles.pillIconBtn}>
+            <Pressable
+              onPress={() => setPickerMode('filter')}
+              style={[
+                styles.pillIconBtn,
+                filterMode !== 'All' && styles.pillIconActive,
+              ]}
+            >
               <ListFilter size={18} color={Colors.text.primary} strokeWidth={2} />
             </Pressable>
 
-            <Pressable style={styles.pillIconBtn}>
+            <Pressable
+              onPress={() => setShowBreakdown((prev) => !prev)}
+              style={[
+                styles.pillIconBtn,
+                showBreakdown && styles.pillIconActive,
+              ]}
+            >
               <PieChart size={18} color={Colors.text.primary} strokeWidth={2} />
             </Pressable>
           </View>
         </View>
 
-        {/* Activity Heatmap */}
+        {/* Dynamic Activity Heatmap */}
         <View style={styles.heatmapSection}>
           <View style={styles.heatmapMonthsRow}>
-            {HEATMAP_MONTHS.map((month) => (
+            {heatmapMonths.map((month) => (
               <View key={month.label} style={styles.monthBlock}>
                 <Text style={styles.monthLabel}>{month.label}</Text>
                 <View style={styles.monthCols}>
@@ -147,14 +166,14 @@ export default function SpendingScreen() {
                           key={rowIdx}
                           style={[
                             styles.heatCell,
-                            cell === 0 && styles.heatCellEmpty,
-                            cell === 1 && styles.heatCellFilled,
-                            cell === 2 && styles.heatCellMedium,
-                            cell === 3 && styles.heatCellHigh,
-                            cell === 4 && styles.heatCellToday,
+                            cell.level === 0 && styles.heatCellEmpty,
+                            cell.level === 1 && styles.heatCellFilled,
+                            cell.level === 2 && styles.heatCellLow,
+                            cell.level === 3 && styles.heatCellMedium,
+                            cell.level === 4 && styles.heatCellHigh,
                           ]}
                         >
-                          {cell === 4 && <View style={styles.todayDot} />}
+                          {cell.isToday && <View style={styles.todayDot} />}
                         </View>
                       ))}
                     </View>
@@ -213,78 +232,153 @@ export default function SpendingScreen() {
           </View>
         </View>
 
+        {/* Category Breakdown Card (toggled by PieChart icon) */}
+        {showBreakdown && (
+          <View style={styles.breakdownCard}>
+            <Text style={styles.breakdownTitle}>Category Breakdown</Text>
+            {categoryBreakdown.length === 0 ? (
+              <Text style={styles.emptyText}>No expenses recorded for this period.</Text>
+            ) : (
+              categoryBreakdown.map((item) => (
+                <View key={item.categoryId} style={styles.breakdownRow}>
+                  <View style={styles.breakdownTop}>
+                    <Text style={styles.breakdownName}>{item.name}</Text>
+                    <Text style={[styles.breakdownAmount, TabularNums]}>
+                      {formatCurrency(item.total, 'IDR')} ({item.percentage}%)
+                    </Text>
+                  </View>
+                  <View style={styles.breakdownTrack}>
+                    <View
+                      style={[
+                        styles.breakdownFill,
+                        { width: `${Math.max(item.percentage, 4)}%` },
+                      ]}
+                    />
+                  </View>
+                </View>
+              ))
+            )}
+          </View>
+        )}
+
         {/* Grouped Transaction List */}
-        <View style={styles.groupsStack}>
-          {groupedTransactions.map((group) => (
-            <View key={group.dateLabel} style={styles.groupBlock}>
-              <View style={styles.groupHeader}>
-                <Text style={styles.groupDate}>{group.dateLabel}</Text>
-                <Text style={[styles.groupCount, TabularNums]}>{group.countLabel}</Text>
-              </View>
+        {groupedTransactions.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>No transactions in {format(selectedMonth, 'MMMM yyyy')}.</Text>
+          </View>
+        ) : (
+          <View style={styles.groupsStack}>
+            {groupedTransactions.map((group) => (
+              <View key={group.dateLabel} style={styles.groupBlock}>
+                <View style={styles.groupHeader}>
+                  <Text style={styles.groupDate}>{group.dateLabel}</Text>
+                  <Text style={[styles.groupCount, TabularNums]}>{group.countLabel}</Text>
+                </View>
 
-              <View style={styles.groupCard}>
-                {group.items.map((item, idx) => {
-                  const acc = accountMap.get(item.accountId);
-                  const cat = item.categoryId ? categoryMap.get(item.categoryId) : undefined;
-                  const accountLabel = acc ? `${acc.bankName} ${acc.productName}` : 'Account';
-                  const isBank = cat?.iconName === 'Landmark';
-                  const isIncome = item.type === 'income';
-                  const displayTitle = item.title?.trim() || cat?.name || 'Transaction';
+                <View style={styles.groupCard}>
+                  {group.items.map((item, idx) => {
+                    const acc = accountMap.get(item.accountId);
+                    const cat = item.categoryId ? categoryMap.get(item.categoryId) : undefined;
+                    const accountLabel = acc ? `${acc.bankName} ${acc.productName}` : 'Account';
+                    const isBank = cat?.iconName === 'Landmark';
+                    const isIncome = item.type === 'income';
+                    const displayTitle = item.title?.trim() || cat?.name || 'Transaction';
 
-                  return (
-                    <View key={item.id}>
-                      {idx > 0 && <View style={styles.rowDivider} />}
-                      <Pressable style={styles.txRow}>
-                        <View
-                          style={[
-                            styles.txIconBox,
-                            isBank
-                              ? styles.txIconBank
-                              : isIncome
-                                ? styles.txIconIncome
-                                : styles.txIconFood,
-                          ]}
+                    return (
+                      <View key={item.id}>
+                        {idx > 0 && <View style={styles.rowDivider} />}
+                        <Pressable
+                          onPress={() =>
+                            router.push({
+                              pathname: '/modals/add-transaction',
+                              params: { id: item.id },
+                            })
+                          }
+                          style={styles.txRow}
                         >
-                          {isBank ? (
-                            <Landmark size={18} color="#3B82F6" strokeWidth={2} />
-                          ) : isIncome ? (
-                            <Wallet size={18} color="#4ADE80" strokeWidth={2} />
-                          ) : (
-                            <Utensils size={18} color="#C2591A" strokeWidth={2} />
-                          )}
-                        </View>
-
-                        <View style={styles.txInfo}>
-                          <Text style={styles.txTitle}>{displayTitle}</Text>
-                          <Text style={styles.txAccount}>
-                            {accountLabel}
-                            {item.isPending === 1 ? ' · Pending' : ''}
-                          </Text>
-                        </View>
-
-                        <View style={styles.txRight}>
-                          <Text
+                          <View
                             style={[
-                              styles.txAmount,
-                              isIncome && styles.txAmountIncome,
-                              TabularNums,
+                              styles.txIconBox,
+                              isBank
+                                ? styles.txIconBank
+                                : isIncome
+                                  ? styles.txIconIncome
+                                  : styles.txIconFood,
                             ]}
                           >
-                            {formatCurrency(item.amount, item.currency, {
-                              sign: isIncome ? 'positive' : 'negative',
-                            })}
-                          </Text>
-                          <Text style={[styles.txCount, TabularNums]}>1</Text>
-                        </View>
-                      </Pressable>
-                    </View>
-                  );
-                })}
+                            {isBank ? (
+                              <Landmark size={18} color="#3B82F6" strokeWidth={2} />
+                            ) : isIncome ? (
+                              <Wallet size={18} color="#4ADE80" strokeWidth={2} />
+                            ) : (
+                              <Utensils size={18} color="#C2591A" strokeWidth={2} />
+                            )}
+                          </View>
+
+                          <View style={styles.txInfo}>
+                            <Text style={styles.txTitle}>{displayTitle}</Text>
+                            <Text style={styles.txAccount}>
+                              {accountLabel}
+                              {item.isPending === 1 ? ' · Pending' : ''}
+                            </Text>
+                          </View>
+
+                          <View style={styles.txRight}>
+                            <Text
+                              style={[
+                                styles.txAmount,
+                                isIncome && styles.txAmountIncome,
+                                TabularNums,
+                              ]}
+                            >
+                              {formatCurrency(item.amount, item.currency, {
+                                sign: isIncome ? 'positive' : 'negative',
+                              })}
+                            </Text>
+                            <Text style={[styles.txCount, TabularNums]}>1</Text>
+                          </View>
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
-          ))}
-        </View>
+            ))}
+          </View>
+        )}
       </ScrollView>
+
+      <AppDialog
+        visible={pickerMode === 'month'}
+        title="Select Month"
+        onClose={() => setPickerMode('none')}
+        actions={[
+          ...recentMonths.map((monthDate) => ({
+            label: format(monthDate, 'MMMM yyyy'),
+            variant: isSameMonth(monthDate, selectedMonth)
+              ? ('default' as const)
+              : ('cancel' as const),
+            onPress: () => {
+              setSelectedMonth(monthDate);
+              setPickerMode('none');
+            },
+          })),
+        ]}
+      />
+
+      <AppDialog
+        visible={pickerMode === 'filter'}
+        title="Filter Transactions"
+        onClose={() => setPickerMode('none')}
+        actions={(['All', 'Expense', 'Income'] as const).map((mode) => ({
+          label: mode === 'All' ? 'All Transactions' : `${mode} Only`,
+          variant: filterMode === mode ? ('default' as const) : ('cancel' as const),
+          onPress: () => {
+            setFilterMode(mode);
+            setPickerMode('none');
+          },
+        }))}
+      />
 
       <FloatingDock activeTab="spending" />
     </View>
@@ -346,7 +440,14 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.border.subtle,
   },
   pillIconBtn: {
-    padding: 6,
+    width: 32,
+    height: 32,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillIconActive: {
+    backgroundColor: '#2A2A2E',
   },
   heatmapSection: {
     marginBottom: Spacing.xl,
@@ -387,14 +488,14 @@ const styles = StyleSheet.create({
   heatCellFilled: {
     backgroundColor: '#202024',
   },
+  heatCellLow: {
+    backgroundColor: '#3F3F46',
+  },
   heatCellMedium: {
     backgroundColor: '#71717A',
   },
   heatCellHigh: {
     backgroundColor: '#D4D4D8',
-  },
-  heatCellToday: {
-    backgroundColor: '#3F3F46',
   },
   todayDot: {
     width: 5,
@@ -452,6 +553,60 @@ const styles = StyleSheet.create({
   summarySub: {
     color: Colors.text.muted,
     fontSize: 12,
+  },
+  breakdownCard: {
+    backgroundColor: Colors.bg.surface,
+    borderRadius: Radius.card,
+    borderWidth: 1,
+    borderColor: Colors.border.subtle,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  breakdownTitle: {
+    color: Colors.text.primary,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  breakdownRow: {
+    gap: 6,
+  },
+  breakdownTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  breakdownName: {
+    color: Colors.text.primary,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  breakdownAmount: {
+    color: Colors.text.secondary,
+    fontSize: 13,
+  },
+  breakdownTrack: {
+    height: 6,
+    borderRadius: Radius.pill,
+    backgroundColor: '#242428',
+    overflow: 'hidden',
+  },
+  breakdownFill: {
+    height: '100%',
+    borderRadius: Radius.pill,
+    backgroundColor: '#D4D4D8',
+  },
+  emptyCard: {
+    backgroundColor: Colors.bg.surface,
+    borderRadius: Radius.card,
+    borderWidth: 1,
+    borderColor: Colors.border.subtle,
+    padding: Spacing.xl,
+    alignItems: 'center',
+  },
+  emptyText: {
+    color: Colors.text.secondary,
+    fontSize: 14,
   },
   groupsStack: {
     marginTop: Spacing.sm,

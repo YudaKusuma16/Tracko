@@ -20,6 +20,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
+  Trash2,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
@@ -33,6 +34,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppDialog } from '@/components/AppDialog';
 import { DashedChip } from '@/components/DashedChip';
 import { FlexibleModalSheet } from '@/components/FlexibleModalSheet';
 import { ModalHeader } from '@/components/ModalHeader';
@@ -60,31 +62,51 @@ const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 export default function AddTransactionModal() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { accountId: initialAccountId } = useLocalSearchParams<{ accountId?: string }>();
+  const { accountId: initialAccountId, id: editId } = useLocalSearchParams<{
+    accountId?: string;
+    id?: string;
+  }>();
 
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
   const transactions = useFinanceStore((s) => s.transactions);
   const addTransaction = useFinanceStore((s) => s.addTransaction);
+  const updateTransaction = useFinanceStore((s) => s.updateTransaction);
+  const deleteTransaction = useFinanceStore((s) => s.deleteTransaction);
 
-  const [txType, setTxType] = useState<'Expense' | 'Income'>('Expense');
+  const editingTx = useMemo(
+    () => (editId ? transactions.find((t) => t.id === editId) : undefined),
+    [editId, transactions]
+  );
+
+  const [txType, setTxType] = useState<'Expense' | 'Income'>(
+    editingTx?.type === 'income' ? 'Income' : 'Expense'
+  );
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
 
-  const [amount, setAmount] = useState('');
-  const [note, setNote] = useState('');
+  const [amount, setAmount] = useState(editingTx ? String(editingTx.amount) : '');
+  const [note, setNote] = useState(editingTx?.title ?? '');
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>(
-    initialAccountId && accounts.some((a) => a.id === initialAccountId)
-      ? initialAccountId
-      : (accounts[0]?.id ?? '')
+    editingTx?.accountId ??
+      (initialAccountId && accounts.some((a) => a.id === initialAccountId)
+        ? initialAccountId
+        : (accounts[0]?.id ?? ''))
   );
   const [showAccountDropdown, setShowAccountDropdown] = useState(false);
 
-  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
-  const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date());
+  const [selectedDate, setSelectedDate] = useState<Date>(() =>
+    editingTx ? new Date(editingTx.transactionDate) : new Date()
+  );
+  const [calendarMonth, setCalendarMonth] = useState<Date>(() =>
+    editingTx ? new Date(editingTx.transactionDate) : new Date()
+  );
   const [showCalendar, setShowCalendar] = useState(false);
 
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('cat-makan');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
+    editingTx?.categoryId ?? 'cat-makan'
+  );
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const selectedAccount = useMemo(
     () => accounts.find((a) => a.id === selectedAccountId) ?? accounts[0],
@@ -131,24 +153,41 @@ export default function AddTransactionModal() {
       return;
     }
 
-    await addTransaction({
-      type: txType === 'Income' ? 'income' : 'expense',
-      amount: parsedAmount,
-      currency: selectedAccount.currency || 'IDR',
-      title: note.trim() || null,
-      accountId: selectedAccount.id,
-      transferToAccountId: null,
-      categoryId: selectedCategoryId || null,
-      transactionDate: selectedDate.getTime(),
-      repeatRule: null,
-      isPending: 0,
-      adminFee: 0,
-      isReimbursed: 0,
-      excludeFromReports: 0,
-      notes: null,
-    });
+    if (editingTx) {
+      await updateTransaction(editingTx.id, {
+        type: txType === 'Income' ? 'income' : 'expense',
+        amount: parsedAmount,
+        currency: selectedAccount.currency || 'IDR',
+        title: note.trim() || null,
+        accountId: selectedAccount.id,
+        categoryId: selectedCategoryId || null,
+        transactionDate: selectedDate.getTime(),
+      });
+    } else {
+      await addTransaction({
+        type: txType === 'Income' ? 'income' : 'expense',
+        amount: parsedAmount,
+        currency: selectedAccount.currency || 'IDR',
+        title: note.trim() || null,
+        accountId: selectedAccount.id,
+        transferToAccountId: null,
+        categoryId: selectedCategoryId || null,
+        transactionDate: selectedDate.getTime(),
+        repeatRule: null,
+        isPending: 0,
+        adminFee: 0,
+        isReimbursed: 0,
+        excludeFromReports: 0,
+        notes: null,
+      });
+    }
 
     router.back();
+  };
+
+  const handleDelete = () => {
+    if (!editingTx) return;
+    setShowDeleteConfirm(true);
   };
 
   return (
@@ -426,8 +465,42 @@ export default function AddTransactionModal() {
             label="+ Add new category"
             onPress={() => router.push('/modals/add-category')}
           />
+
+          {editingTx && (
+            <Pressable
+              onPress={handleDelete}
+              style={({ pressed }) => [styles.deleteBtn, pressed && styles.deleteBtnPressed]}
+            >
+              <Trash2 size={18} color={Colors.status.expense} strokeWidth={2} />
+              <Text style={styles.deleteBtnText}>Delete Transaction</Text>
+            </Pressable>
+          )}
         </ScrollView>
       </View>
+
+      <AppDialog
+        visible={showDeleteConfirm}
+        title="Delete Transaction"
+        message="Are you sure you want to delete this transaction?"
+        onClose={() => setShowDeleteConfirm(false)}
+        actions={[
+          {
+            label: 'Delete',
+            variant: 'destructive',
+            onPress: async () => {
+              if (!editingTx) return;
+              setShowDeleteConfirm(false);
+              await deleteTransaction(editingTx.id);
+              router.back();
+            },
+          },
+          {
+            label: 'Cancel',
+            variant: 'cancel',
+            onPress: () => setShowDeleteConfirm(false),
+          },
+        ]}
+      />
     </FlexibleModalSheet>
   );
 }
@@ -695,5 +768,26 @@ const styles = StyleSheet.create({
     color: Colors.text.secondary,
     fontSize: 13,
     marginTop: 2,
+  },
+  deleteBtn: {
+    width: '100%',
+    height: 50,
+    borderRadius: Radius.pill,
+    backgroundColor: '#231416',
+    borderWidth: 1,
+    borderColor: '#3F1D20',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: Spacing.sm,
+  },
+  deleteBtnPressed: {
+    opacity: 0.8,
+  },
+  deleteBtnText: {
+    color: Colors.status.expense,
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

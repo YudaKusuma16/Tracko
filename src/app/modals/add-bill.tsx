@@ -1,11 +1,12 @@
 import { addMonths, format } from 'date-fns';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowRightToLine,
   Calendar,
   Check,
   ChevronDown,
   Repeat,
+  Trash2,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
@@ -20,6 +21,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppDialog } from '@/components/AppDialog';
 import { FlexibleModalSheet } from '@/components/FlexibleModalSheet';
 import { ModalHeader } from '@/components/ModalHeader';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -41,16 +43,37 @@ const DAYS_IN_MONTH = Array.from({ length: 31 }, (_, i) => i + 1);
 export default function AddBillModal() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { id: editId } = useLocalSearchParams<{ id?: string }>();
+
+  const bills = useFinanceStore((s) => s.bills);
   const addBill = useFinanceStore((s) => s.addBill);
+  const updateBill = useFinanceStore((s) => s.updateBill);
+  const deleteBill = useFinanceStore((s) => s.deleteBill);
 
-  const [amount, setAmount] = useState('');
-  const [title, setTitle] = useState('');
+  const editingBill = useMemo(
+    () => (editId ? bills.find((b) => b.id === editId) : undefined),
+    [editId, bills]
+  );
 
-  const [frequency, setFrequency] = useState<(typeof FREQUENCIES)[number]>('Monthly');
+  const initialFreq =
+    editingBill?.frequency === 'weekly'
+      ? 'Weekly'
+      : editingBill?.frequency === 'yearly'
+        ? 'Yearly'
+        : 'Monthly';
+
+  const [amount, setAmount] = useState(editingBill ? String(editingBill.amount) : '');
+  const [title, setTitle] = useState(editingBill?.title ?? '');
+
+  const [frequency, setFrequency] = useState<(typeof FREQUENCIES)[number]>(initialFreq);
   const [showFrequencyDropdown, setShowFrequencyDropdown] = useState(false);
 
-  const [selectedWeekday, setSelectedWeekday] = useState<number>(1);
-  const [dueDay, setDueDay] = useState<number>(5);
+  const [selectedWeekday, setSelectedWeekday] = useState<number>(
+    editingBill?.frequency === 'weekly' ? (editingBill.dueDay ?? 1) : 1
+  );
+  const [dueDay, setDueDay] = useState<number>(
+    editingBill && editingBill.frequency !== 'weekly' ? (editingBill.dueDay ?? 5) : 5
+  );
   const [showDayCalendar, setShowDayCalendar] = useState(false);
 
   const nextFiveMonths = useMemo(() => {
@@ -66,6 +89,7 @@ export default function AddBillModal() {
 
   const [startMonthIdx, setStartMonthIdx] = useState(0);
   const [showStartDropdown, setShowStartDropdown] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const selectedStart = nextFiveMonths[startMonthIdx] ?? nextFiveMonths[0];
 
@@ -76,21 +100,36 @@ export default function AddBillModal() {
       return;
     }
 
-    await addBill({
-      title: title.trim(),
-      amount: parsedAmount,
-      currency: 'IDR',
-      frequency: frequency.toLowerCase() as 'weekly' | 'monthly' | 'yearly',
-      dueDay: frequency === 'Weekly' ? selectedWeekday : dueDay,
-      startDate: frequency === 'Weekly' ? Date.now() : selectedStart.timestamp,
-      categoryId: null,
-      paymentAccountId: null,
-      isAutoDebit: 0,
-      platform: null,
-      notes: null,
-    });
+    if (editingBill) {
+      await updateBill(editingBill.id, {
+        title: title.trim(),
+        amount: parsedAmount,
+        frequency: frequency.toLowerCase() as 'weekly' | 'monthly' | 'yearly',
+        dueDay: frequency === 'Weekly' ? selectedWeekday : dueDay,
+        startDate: frequency === 'Weekly' ? editingBill.startDate : selectedStart.timestamp,
+      });
+    } else {
+      await addBill({
+        title: title.trim(),
+        amount: parsedAmount,
+        currency: 'IDR',
+        frequency: frequency.toLowerCase() as 'weekly' | 'monthly' | 'yearly',
+        dueDay: frequency === 'Weekly' ? selectedWeekday : dueDay,
+        startDate: frequency === 'Weekly' ? Date.now() : selectedStart.timestamp,
+        categoryId: null,
+        paymentAccountId: null,
+        isAutoDebit: 0,
+        platform: null,
+        notes: null,
+      });
+    }
 
     router.back();
+  };
+
+  const handleDelete = () => {
+    if (!editingBill) return;
+    setShowDeleteConfirm(true);
   };
 
   return (
@@ -98,7 +137,7 @@ export default function AddBillModal() {
       onClose={() => router.back()}
       header={
         <ModalHeader
-          title="Add Bill"
+          title={editingBill ? 'Edit Bill' : 'Add Bill'}
           onClose={() => router.back()}
           onConfirm={handleConfirm}
           canConfirm={amount.trim().length > 0 && title.trim().length > 0}
@@ -228,6 +267,16 @@ export default function AddBillModal() {
             )}
           </>
         )}
+
+        {editingBill && (
+          <Pressable
+            onPress={handleDelete}
+            style={({ pressed }) => [styles.deleteBtn, pressed && styles.deleteBtnPressed]}
+          >
+            <Trash2 size={18} color={Colors.status.expense} strokeWidth={2} />
+            <Text style={styles.deleteBtnText}>Delete Bill</Text>
+          </Pressable>
+        )}
       </ScrollView>
 
       {/* Frequency Dropdown */}
@@ -306,6 +355,30 @@ export default function AddBillModal() {
           </View>
         </Pressable>
       </Modal>
+
+      <AppDialog
+        visible={showDeleteConfirm}
+        title="Delete Bill"
+        message={editingBill ? `Delete "${editingBill.title}"?` : undefined}
+        onClose={() => setShowDeleteConfirm(false)}
+        actions={[
+          {
+            label: 'Delete',
+            variant: 'destructive',
+            onPress: async () => {
+              if (!editingBill) return;
+              setShowDeleteConfirm(false);
+              await deleteBill(editingBill.id);
+              router.back();
+            },
+          },
+          {
+            label: 'Cancel',
+            variant: 'cancel',
+            onPress: () => setShowDeleteConfirm(false),
+          },
+        ]}
+      />
     </FlexibleModalSheet>
   );
 }
@@ -464,6 +537,27 @@ const styles = StyleSheet.create({
   },
   dropdownRowText: {
     color: Colors.text.primary,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  deleteBtn: {
+    width: '100%',
+    height: 50,
+    borderRadius: Radius.pill,
+    backgroundColor: '#231416',
+    borderWidth: 1,
+    borderColor: '#3F1D20',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: Spacing.sm,
+  },
+  deleteBtnPressed: {
+    opacity: 0.8,
+  },
+  deleteBtnText: {
+    color: Colors.status.expense,
     fontSize: 15,
     fontWeight: '600',
   },

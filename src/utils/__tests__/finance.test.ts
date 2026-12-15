@@ -1,5 +1,7 @@
 import {
+  buildHeatmapMonths,
   calculateAccountBalance,
+  calculateCategoryBreakdown,
   calculateSpendingSummary,
   formatCurrency,
   getDaysLeftLabel,
@@ -110,5 +112,49 @@ describe('getDaysLeftLabel', () => {
     expect(getDaysLeftLabel(new Date('2027-01-01T00:00:00'), ref)).toBe('21 days left');
     expect(getDaysLeftLabel(new Date('2026-12-12T00:00:00'), ref)).toBe('1 day left');
     expect(getDaysLeftLabel(new Date('2026-12-11T00:00:00'), ref)).toBe('Due today');
+  });
+});
+
+describe('buildHeatmapMonths', () => {
+  it('builds 3 months of 7-day columns with intensity levels', () => {
+    const ref = new Date('2026-12-15T12:00:00');
+    const months = buildHeatmapMonths(
+      [
+        {
+          type: 'expense',
+          amount: 50000,
+          transactionDate: new Date('2026-12-10T12:00:00').getTime(),
+          isPending: 0,
+          excludeFromReports: 0,
+        },
+      ],
+      ref,
+      3
+    );
+
+    expect(months).toHaveLength(3);
+    expect(months.map((m) => m.label)).toEqual(['OCT', 'NOV', 'DEC']);
+    expect(months[2].cols.every((col) => col.length === 7)).toBe(true);
+  });
+});
+
+describe('calculateCategoryBreakdown', () => {
+  it('aggregates expenses by category sorted descending', () => {
+    const breakdown = calculateCategoryBreakdown(
+      [
+        { type: 'expense', amount: 75000, categoryId: 'c1', isPending: 0, excludeFromReports: 0 },
+        { type: 'expense', amount: 25000, categoryId: 'c2', isPending: 0, excludeFromReports: 0 },
+        { type: 'income', amount: 500000, categoryId: 'c3', isPending: 0, excludeFromReports: 0 },
+      ],
+      [
+        { id: 'c1', name: 'Makan' },
+        { id: 'c2', name: 'Bank' },
+      ]
+    );
+
+    expect(breakdown).toEqual([
+      { categoryId: 'c1', name: 'Makan', total: 75000, percentage: 75 },
+      { categoryId: 'c2', name: 'Bank', total: 25000, percentage: 25 },
+    ]);
   });
 });

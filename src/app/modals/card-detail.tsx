@@ -12,7 +12,6 @@ import {
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,6 +21,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppDialog } from '@/components/AppDialog';
 import { FlexibleModalSheet } from '@/components/FlexibleModalSheet';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { Colors, Radius, Spacing, TabularNums } from '@/theme/tokens';
@@ -54,9 +54,11 @@ export default function CardDetailModal() {
   const accounts = useFinanceStore((s) => s.accounts);
   const transactions = useFinanceStore((s) => s.transactions);
   const categories = useFinanceStore((s) => s.categories);
+  const deleteAccount = useFinanceStore((s) => s.deleteAccount);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
+  const [dialogMode, setDialogMode] = useState<'none' | 'options' | 'deleteConfirm'>('none');
 
   const account = useMemo(
     () => accounts.find((a) => a.id === id) ?? accounts[0],
@@ -184,9 +186,7 @@ export default function CardDetailModal() {
               </Pressable>
 
               <Pressable
-                onPress={() =>
-                  Alert.alert('Card Options', 'Card settings & archive options coming soon.')
-                }
+                onPress={() => setDialogMode('options')}
                 style={({ pressed }) => [
                   styles.actionGroupBtn,
                   pressed && styles.closeBtnPressed,
@@ -241,7 +241,10 @@ export default function CardDetailModal() {
 
               <Pressable
                 onPress={() =>
-                  Alert.alert('Edit Card', 'Card balance & settings editing coming soon.')
+                  router.replace({
+                    pathname: '/modals/edit-card',
+                    params: { id: account.id },
+                  })
                 }
                 style={({ pressed }) => [styles.editBtn, pressed && styles.editBtnPressed]}
                 accessibilityLabel="Edit balance"
@@ -292,7 +295,15 @@ export default function CardDetailModal() {
                 return (
                   <View key={tx.id}>
                     {idx > 0 && <View style={styles.rowDivider} />}
-                    <View style={styles.txRow}>
+                    <Pressable
+                      onPress={() =>
+                        router.replace({
+                          pathname: '/modals/add-transaction',
+                          params: { id: tx.id },
+                        })
+                      }
+                      style={styles.txRow}
+                    >
                       <View
                         style={[
                           styles.txIconBox,
@@ -331,7 +342,7 @@ export default function CardDetailModal() {
                           sign: isIncome ? 'positive' : 'negative',
                         })}
                       </Text>
-                    </View>
+                    </Pressable>
                   </View>
                 );
               })}
@@ -363,6 +374,58 @@ export default function CardDetailModal() {
           </Pressable>
         </View>
       </View>
+
+      <AppDialog
+        visible={dialogMode === 'options'}
+        title={`${account.bankName} ${account.productName}`}
+        onClose={() => setDialogMode('none')}
+        actions={[
+          {
+            label: 'Edit Card',
+            variant: 'default',
+            onPress: () => {
+              setDialogMode('none');
+              router.replace({
+                pathname: '/modals/edit-card',
+                params: { id: account.id },
+              });
+            },
+          },
+          {
+            label: 'Delete Card',
+            variant: 'destructive',
+            onPress: () => setDialogMode('deleteConfirm'),
+          },
+          {
+            label: 'Cancel',
+            variant: 'cancel',
+            onPress: () => setDialogMode('none'),
+          },
+        ]}
+      />
+
+      <AppDialog
+        visible={dialogMode === 'deleteConfirm'}
+        title="Delete Card"
+        message={`Delete ${account.bankName} ${account.productName} and all its transactions?`}
+        onClose={() => setDialogMode('none')}
+        actions={[
+          {
+            label: 'Delete',
+            variant: 'destructive',
+            onPress: async () => {
+              setDialogMode('none');
+              await deleteAccount(account.id);
+              router.back();
+            },
+          },
+          {
+            label: 'Cancel',
+            variant: 'cancel',
+            onPress: () => setDialogMode('none'),
+          },
+        ]}
+      />
     </FlexibleModalSheet>
   );
 }

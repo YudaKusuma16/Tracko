@@ -37,11 +37,28 @@ interface FinanceState {
   toggleHideBillAmounts: () => void;
 
   addAccount: (input: Omit<NewAccountRow, 'id' | 'createdAt' | 'sortOrder' | 'isArchived'>) => Promise<void>;
+  updateAccount: (
+    id: string,
+    patch: Partial<Pick<AccountRow, 'bankName' | 'productName' | 'colorTheme' | 'initialBalance' | 'isArchived'>>
+  ) => Promise<void>;
+  deleteAccount: (id: string) => Promise<void>;
   reorderAccounts: (orderedIds: string[]) => Promise<void>;
   addCategory: (name: string, type?: 'expense' | 'income' | 'all') => Promise<string>;
+  deleteCategory: (id: string) => Promise<void>;
   addTransaction: (input: Omit<NewTransactionRow, 'id' | 'createdAt'>) => Promise<void>;
+  updateTransaction: (
+    id: string,
+    patch: Partial<Pick<TransactionRow, 'type' | 'amount' | 'currency' | 'title' | 'accountId' | 'categoryId' | 'transactionDate'>>
+  ) => Promise<void>;
+  deleteTransaction: (id: string) => Promise<void>;
   addBill: (input: Omit<NewBillRow, 'id' | 'createdAt' | 'isActive'>) => Promise<void>;
+  updateBill: (
+    id: string,
+    patch: Partial<Pick<BillRow, 'title' | 'amount' | 'frequency' | 'dueDay' | 'startDate' | 'isActive'>>
+  ) => Promise<void>;
+  deleteBill: (id: string) => Promise<void>;
   toggleBillPaid: (billId: string, periodKey: string) => Promise<void>;
+  resetAllData: () => Promise<void>;
 }
 
 export const useFinanceStore = create<FinanceState>((set, get) => ({
@@ -102,6 +119,16 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     await get().refreshAll();
   },
 
+  updateAccount: async (id, patch) => {
+    await db.update(accounts).set(patch).where(eq(accounts.id, id));
+    await get().refreshAll();
+  },
+
+  deleteAccount: async (id) => {
+    await db.delete(accounts).where(eq(accounts.id, id));
+    await get().refreshAll();
+  },
+
   reorderAccounts: async (orderedIds) => {
     const current = get().accounts;
     const byId = new Map(current.map((acc) => [acc.id, acc]));
@@ -136,12 +163,27 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     return id;
   },
 
+  deleteCategory: async (id) => {
+    await db.delete(categories).where(eq(categories.id, id));
+    await get().refreshAll();
+  },
+
   addTransaction: async (input) => {
     await db.insert(transactions).values({
       ...input,
       id: generateId('tx'),
       createdAt: Date.now(),
     });
+    await get().refreshAll();
+  },
+
+  updateTransaction: async (id, patch) => {
+    await db.update(transactions).set(patch).where(eq(transactions.id, id));
+    await get().refreshAll();
+  },
+
+  deleteTransaction: async (id) => {
+    await db.delete(transactions).where(eq(transactions.id, id));
     await get().refreshAll();
   },
 
@@ -152,6 +194,16 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       isActive: 1,
       createdAt: Date.now(),
     });
+    await get().refreshAll();
+  },
+
+  updateBill: async (id, patch) => {
+    await db.update(bills).set(patch).where(eq(bills.id, id));
+    await get().refreshAll();
+  },
+
+  deleteBill: async (id) => {
+    await db.delete(bills).where(eq(bills.id, id));
     await get().refreshAll();
   },
 
@@ -179,6 +231,16 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       });
     }
 
+    await get().refreshAll();
+  },
+
+  resetAllData: async () => {
+    await db.delete(billPayments);
+    await db.delete(transactions);
+    await db.delete(bills);
+    await db.delete(accounts);
+    await db.delete(categories);
+    await seedInitialData();
     await get().refreshAll();
   },
 }));
